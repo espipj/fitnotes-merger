@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileWarning, ListChecks, Trophy } from 'lucide-react';
 
 import {
+  analyzeMerge,
   inspectBackup,
   mergeBackups,
+  previewMerge,
+  type MergeAnalysis,
   type MergePerformance,
   type MergeReport,
   type ProgressEvent,
@@ -136,8 +139,17 @@ export function MergePage() {
   const [result, setResult] = useState<MergeOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [analysis, setAnalysis] = useState<MergeAnalysis | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [aliasChoices, setAliasChoices] = useState<Record<string, boolean>>({});
+  const [preview, setPreview] = useState<{ report: MergeReport; baseIndex: number } | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const lastQuip = useRef(-1);
   const resultUrl = useRef<string | null>(null);
+  const analysisSeq = useRef(0);
+  const previewSeq = useRef(0);
 
   const nextQuip = (): string => {
     let index: number;
@@ -190,6 +202,89 @@ export function MergePage() {
 
   const valid = files.filter((file) => file.info.ok);
   const canMerge = valid.length >= 2 && !busy;
+  const validSignature = valid.map((file) => `${file.id}:${file.bytes.length}`).join('|');
+  const baseId = base?.id ?? '';
+
+  const selectedAliases = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!analysis) return map;
+    for (const suggestion of analysis.suggestions) {
+      const key = `${suggestion.from}\u0000${suggestion.to}`;
+      if (aliasChoices[key]) map[suggestion.from] = suggestion.to;
+    }
+    return map;
+  }, [analysis, aliasChoices]);
+  const aliasesSignature = JSON.stringify(selectedAliases);
+
+  useEffect(() => {
+    if (valid.length < 2) {
+      setAnalysis(null);
+      setAnalysisBusy(false);
+      setAnalysisError(null);
+      setAliasChoices({});
+      return;
+    }
+    const seq = (analysisSeq.current += 1);
+    let cancelled = false;
+    setAnalysisBusy(true);
+    setAnalysisError(null);
+    const baseIndex = base && valid.includes(base) ? valid.indexOf(base) : undefined;
+    analyzeMerge(valid.map(({ name, bytes }) => ({ name, bytes })), { baseIndex })
+      .then((result) => {
+        if (cancelled || seq !== analysisSeq.current) return;
+        setAnalysis(result);
+        setAliasChoices((current) => {
+          const next: Record<string, boolean> = {};
+          for (const suggestion of result.suggestions) {
+            const key = `${suggestion.from}\u0000${suggestion.to}`;
+            next[key] = current[key] ?? suggestion.reason === 'case';
+          }
+          return next;
+        });
+      })
+      .catch((err) => {
+        if (cancelled || seq !== analysisSeq.current) return;
+        setAnalysis(null);
+        setAnalysisError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled && seq === analysisSeq.current) setAnalysisBusy(false);
+      });
+    return () => { cancelled = true; };
+  }, [validSignature, baseId]);
+
+  useEffect(() => {
+    if (valid.length < 2) {
+      setPreview(null);
+      setPreviewBusy(false);
+      setPreviewError(null);
+      return;
+    }
+    const seq = (previewSeq.current += 1);
+    let cancelled = false;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    const baseIndex = base && valid.includes(base) ? valid.indexOf(base) : undefined;
+    const timer = setTimeout(() => {
+      previewMerge(valid.map(({ name, bytes }) => ({ name, bytes })), {
+        baseIndex,
+        aliases: selectedAliases,
+      })
+        .then((result) => {
+          if (cancelled || seq !== previewSeq.current) return;
+          setPreview(result);
+        })
+        .catch((err) => {
+          if (cancelled || seq !== previewSeq.current) return;
+          setPreview(null);
+          setPreviewError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (!cancelled && seq === previewSeq.current) setPreviewBusy(false);
+        });
+    }, 180);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [validSignature, baseId, aliasesSignature]);
 
   const runMerge = async (): Promise<void> => {
     if (!canMerge) return;
@@ -210,6 +305,7 @@ export function MergePage() {
         valid.map(({ name, bytes }) => ({ name, bytes })),
         {
           baseIndex,
+          aliases: selectedAliases,
           onProgress: (event: ProgressEvent) => {
             if (event.phase === 'merged') {
               completed += 1;
@@ -321,6 +417,109 @@ export function MergePage() {
         </section>
       ) : null}
 
+      {valid.length >= 2 ? (
+        <section className="panel preview-panel" aria-live="polite">
+          <div className="panel-head">
+            <h2>Merge preview</h2>
+            <span className="chip">
+              {previewBusy ? 'Checking…' : preview ? `${preview.report.totals.sets} sets · ${preview.report.totals.exercises} exercises` : 'Waiting'}
+            </span>
+          </div>
+          <p className="hint">
+            Nothing is written yet. This is what would be added to the base backup
+            {preview ? ` (${valid[preview.baseIndex]?.name ?? 'base'})` : ''}.
+          </p>
+
+          {analysisBusy ? <p className="hint">Comparing exercise names…</p> : null}
+          {analysisError ? <p className="error-inline">{analysisError}</p> : null}
+
+          {analysis && analysis.suggestions.length ? (
+            <div className="alias-block">
+              <div className="alias-head">
+                <h3>Similar exercise names</h3>
+                <span className="chip">{analysis.suggestions.length}</span>
+              </div>
+              <p className="hint">
+                Tick a pair to merge it into the base name. Unticked names stay separate.
+              </p>
+              <ul className="alias-list">
+                {analysis.suggestions.map((suggestion) => {
+                  const key = `${suggestion.from}\u0000${suggestion.to}`;
+                  const checked = aliasChoices[key] ?? false;
+                  const sources = suggestion.fileIndexes
+                    .map((index) => valid[index]?.name)
+                    .filter((name): name is string => Boolean(name));
+                  return (
+                    <li key={key} className={checked ? 'alias checked' : 'alias'}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => {
+                            const next = event.target.checked;
+                            setAliasChoices((current) => ({ ...current, [key]: next }));
+                          }}
+                        />
+                        <span className="alias-pair">
+                          <span className="alias-from">{suggestion.from}</span>
+                          <span className="alias-arrow" aria-hidden="true">→</span>
+                          <span className="alias-to">{suggestion.to}</span>
+                        </span>
+                      </label>
+                      <span className="alias-meta">
+                        {suggestion.sets} set{suggestion.sets === 1 ? '' : 's'}
+                        {suggestion.reason === 'case' ? ' · case/spacing only' : ''}
+                        {sources.length ? ` · ${sources.join(', ')}` : ''}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : analysis && !analysisBusy ? (
+            <p className="hint">No similar exercise names found — every name will be kept as-is.</p>
+          ) : null}
+
+          {preview ? (
+            preview.report.tables.length ? (
+              <div className="table-scroll">
+                <table className="report-table preview-table">
+                  <thead>
+                    <tr><th>Table</th><th>Added</th><th>Duplicates</th><th>Skipped</th></tr>
+                  </thead>
+                  <tbody>
+                    {preview.report.tables.map((row) => (
+                      <tr key={row.table}>
+                        <td>{row.table}</td>
+                        <td>{row.added}</td>
+                        <td>{row.duplicates}</td>
+                        <td>{row.skipped}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="hint">Nothing new would be added — these backups already match.</p>
+            )
+          ) : previewBusy ? (
+            <p className="hint">Working out what would change…</p>
+          ) : null}
+
+          {preview?.report.warnings.length ? (
+            <details className="preview-warnings">
+              <summary>
+                {preview.report.warnings.length} warning{preview.report.warnings.length === 1 ? '' : 's'}
+              </summary>
+              <ul className="warnings">
+                {preview.report.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
+            </details>
+          ) : null}
+          {previewError ? <p className="error-inline">{previewError}</p> : null}
+        </section>
+      ) : null}
+
       {progress !== null ? (
         <section className={`panel progress-panel${progressDone ? ' done' : ''}`} aria-live="polite">
           <div className="progress-head">
@@ -349,21 +548,23 @@ export function MergePage() {
           </p>
 
           {reportRows(result.report).length ? (
-            <table className="report-table">
-              <thead>
-                <tr><th>Table</th><th>Added</th><th>Duplicates</th><th>Skipped</th></tr>
-              </thead>
-              <tbody>
-                {reportRows(result.report).map((row) => (
-                  <tr key={row.table}>
-                    <td>{row.table}</td>
-                    <td>{row.added}</td>
-                    <td>{row.duplicates}</td>
-                    <td>{row.skipped}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll">
+              <table className="report-table">
+                <thead>
+                  <tr><th>Table</th><th>Added</th><th>Duplicates</th><th>Skipped</th></tr>
+                </thead>
+                <tbody>
+                  {reportRows(result.report).map((row) => (
+                    <tr key={row.table}>
+                      <td>{row.table}</td>
+                      <td>{row.added}</td>
+                      <td>{row.duplicates}</td>
+                      <td>{row.skipped}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : null}
 
           {result.performance ? (
@@ -401,6 +602,7 @@ export function MergePage() {
         <ul>
           <li><strong>Workout history</strong> — union of all sets; a set present in several backups is kept once, and sets logged twice on purpose stay twice.</li>
           <li><strong>Exercises &amp; categories</strong> — matched by name, ids rewired; missing ones are added.</li>
+          <li><strong>Similar exercise names</strong> — suggested in the preview; tick a pair to merge it into the base name before writing.</li>
           <li><strong>Routines</strong> — copied whole when the name is new; existing routines are left untouched.</li>
           <li><strong>Body weight, measurements, goals, plates, workout notes</strong> — union, duplicates dropped.</li>
           <li><strong>Settings</strong> — always taken from the base backup.</li>

@@ -268,10 +268,27 @@ class MergeContext {
   private staticSnapshot = new Map<string, string[]>();
   private warned = new Set<string>();
   private coveredTables = ALL_TABLES;
+  private aliases: Record<string, string>;
 
-  constructor(merged: SqlJsDatabase, report: Report) {
+  constructor(merged: SqlJsDatabase, report: Report, aliases: Record<string, string> = {}) {
     this.db = merged;
     this.report = report;
+    this.aliases = aliases;
+  }
+
+  /**
+   * Resolves an exercise alias (e.g. "Bench" -> "Bench Press"), following
+   * chains but stopping if a cycle is configured.
+   */
+  private aliasName(entity: string, name: string): string {
+    if (entity !== 'exercise') return name;
+    const seen = new Set<string>();
+    let current = name;
+    while (this.aliases[current] && !seen.has(current)) {
+      seen.add(current);
+      current = this.aliases[current];
+    }
+    return current;
   }
 
   private namesFor(source: Source): Map<string, Map<number, string | null>> {
@@ -440,19 +457,27 @@ class MergeContext {
       const norm = this.dstNormNameMap(spec.entity);
       const idMap = this.idMap(source, spec.entity);
       for (const row of source.rows(spec.table)) {
-        const name = String(row[spec.matchBy]);
+        const originalName = String(row[spec.matchBy]);
+        const name = this.aliasName(spec.entity, originalName);
         let newId = dst.get(name);
         if (newId === undefined) {
-          const near = norm.get(normalizeName(name));
-          if (near && near !== name) {
-            this.report.warn(
-              `"${name}" (${source.name}) differs from "${near}" only by case/whitespace; kept as a separate entry`,
-            );
+          if (name === originalName) {
+            const near = norm.get(normalizeName(name));
+            if (near && near !== name) {
+              this.report.warn(
+                `"${name}" (${source.name}) differs from "${near}" only by case/whitespace; kept as a separate entry`,
+              );
+            }
           }
           const built = this.buildValues(spec, source, row);
           if (built.skipped) {
             this.report.skip(spec.table);
             continue;
+          }
+          // An accepted alias renames the row so later files match it too.
+          if (name !== originalName) {
+            const nameIndex = built.cols.indexOf(spec.matchBy);
+            if (nameIndex >= 0) built.values[nameIndex] = name;
           }
           newId = insert(this.db, spec.table, built.cols, built.values);
           dst.set(name, newId);
@@ -639,6 +664,203 @@ export async function inspectBackup(bytes: Uint8Array): Promise<{ ok: true; user
   }
 }
 
+/** One exercise name and how much of the merged history it represents. */
+export interface ExerciseUsage {
+  name: string;
+  sets: number;
+  fileIndexes: number[];
+}
+
+/** A near-duplicate exercise name that can be merged into a base name. */
+export interface AliasSuggestion {
+  from: string;
+  to: string;
+  /** 1 means identical after normalising case and whitespace. */
+  score: number;
+  reason: 'case' | 'similar';
+  sets: number;
+  fileIndexes: number[];
+}
+
+/** Result of {@link analyzeMerge}: base choice plus alias suggestions. */
+export interface MergeAnalysis {
+  base: number;
+  exercises: ExerciseUsage[];
+  suggestions: AliasSuggestion[];
+}
+
+/** Words that describe equipment/variant but usually keep the movement the same. */
+const VARIANT_WORDS = new Set([
+  'barbell', 'dumbbell', 'dumbbells', 'machine', 'cable', 'cables', 'smith',
+  'bodyweight', 'weighted', 'assisted', 'band', 'bands', 'kettlebell', 'ez',
+  'single', 'double', 'alternating', 'one', 'two', 'arm', 'arms',
+]);
+
+function nameTokens(value: string): string[] {
+  return normalizeName(value)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(Boolean);
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** Scores how likely two exercise names are the same movement. */
+function nameSimilarity(a: string, b: string): { score: number; reason: 'case' | 'similar' } | null {
+  const normalA = normalizeName(a);
+  const normalB = normalizeName(b);
+  if (normalA === normalB) return { score: 1, reason: 'case' };
+
+  const tokensA = nameTokens(a);
+  const tokensB = nameTokens(b);
+  if (!tokensA.length || !tokensB.length) return null;
+
+  const setA = new Set(tokensA);
+  const setB = new Set(tokensB);
+  const shared = [...setA].filter((token) => setB.has(token));
+  if (!shared.length) return null;
+
+  const union = new Set([...tokensA, ...tokensB]).size;
+  const smaller = Math.min(setA.size, setB.size);
+  if (shared.length === smaller) {
+    // "Bench" vs "Bench Press", or "Bench Press" vs "Bench Press (Barbell)".
+    return { score: smaller === 1 ? 0.8 : 0.88, reason: 'similar' };
+  }
+
+  const coreA = new Set(tokensA.filter((token) => !VARIANT_WORDS.has(token)));
+  const coreB = new Set(tokensB.filter((token) => !VARIANT_WORDS.has(token)));
+  const coreShared = [...coreA].filter((token) => coreB.has(token));
+  if (coreShared.length && coreShared.length === Math.min(coreA.size, coreB.size)) {
+    return { score: 0.72, reason: 'similar' };
+  }
+
+  const jaccard = shared.length / union;
+  if (jaccard >= 0.5) return { score: 0.55 + jaccard * 0.3, reason: 'similar' };
+
+  if (tokensA.length === 1 && tokensB.length === 1) {
+    const ratio = 1 - levenshtein(normalA, normalB) / Math.max(normalA.length, normalB.length);
+    if (ratio >= 0.84) return { score: Math.min(0.9, ratio), reason: 'similar' };
+  }
+  return null;
+}
+
+/**
+ * Reads the backups without merging and reports exercise-name usage plus
+ * near-duplicates that could be merged into the base file's spelling.
+ */
+export async function analyzeMerge(
+  files: { name: string; bytes: Uint8Array }[],
+  options: { baseIndex?: number } = {},
+): Promise<MergeAnalysis> {
+  if (!Array.isArray(files) || files.length < 2) {
+    throw new Error('pass at least two backups to analyse');
+  }
+  const sources: Source[] = [];
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      if (!file?.bytes?.length) throw new Error(`file ${index + 1} (${file?.name ?? '?'}) is empty`);
+      const db = await openDatabase(new Uint8Array(file.bytes));
+      const source = new Source(index, file.name ?? `file ${index + 1}`, db);
+      assertFitNotes(source);
+      sources.push(source);
+    }
+    validateCompatible(sources);
+
+    const requested = options.baseIndex;
+    const base =
+      Number.isInteger(requested) && requested! >= 0 && requested! < sources.length
+        ? requested!
+        : pickBase(sources);
+
+    const perFile = new Map<number, Map<string, number>>();
+    for (const source of sources) {
+      const usage = new Map<string, number>();
+      const rows = select<{ name: string; sets: number }>(
+        source.db,
+        `SELECT e.name AS name, COUNT(t._id) AS sets
+           FROM exercise e
+           LEFT JOIN training_log t ON t.exercise_id = e._id
+          GROUP BY e._id`,
+      );
+      for (const row of rows) usage.set(String(row.name), Number(row.sets) || 0);
+      perFile.set(source.index, usage);
+    }
+
+    const combined = new Map<string, ExerciseUsage>();
+    for (const [index, usage] of perFile) {
+      for (const [name, sets] of usage) {
+        const entry = combined.get(name) ?? { name, sets: 0, fileIndexes: [] };
+        entry.sets += sets;
+        entry.fileIndexes.push(index);
+        combined.set(name, entry);
+      }
+    }
+
+    const baseNames = [...(perFile.get(base)?.keys() ?? [])];
+    const suggestions: AliasSuggestion[] = [];
+    for (const [name, entry] of combined) {
+      if (baseNames.includes(name)) continue;
+      let best: { to: string; score: number; reason: 'case' | 'similar' } | null = null;
+      for (const candidate of baseNames) {
+        const similarity = nameSimilarity(name, candidate);
+        if (similarity && (!best || similarity.score > best.score)) {
+          best = { to: candidate, ...similarity };
+        }
+      }
+      if (best && best.score >= 0.7) {
+        suggestions.push({
+          from: name,
+          to: best.to,
+          score: best.score,
+          reason: best.reason,
+          sets: entry.sets,
+          fileIndexes: entry.fileIndexes,
+        });
+      }
+    }
+    suggestions.sort((a, b) =>
+      b.score - a.score || b.sets - a.sets || a.from.localeCompare(b.from));
+
+    return {
+      base,
+      exercises: [...combined.values()].sort((a, b) => b.sets - a.sets || a.name.localeCompare(b.name)),
+      suggestions,
+    };
+  } finally {
+    for (const source of sources) {
+      try {
+        source.close();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/** Runs a merge in memory and returns the report without exporting a file. */
+export async function previewMerge(
+  files: { name: string; bytes: Uint8Array }[],
+  options: { baseIndex?: number; aliases?: Record<string, string> } = {},
+): Promise<{ report: MergeReport; baseIndex: number }> {
+  const result = await mergeBackups(files, { ...options, preview: true, quiet: true });
+  return { report: result.report, baseIndex: result.baseIndex };
+}
+
 /** Performance statistics collected during a merge. */
 export interface MergePerformance {
   startTime: number;
@@ -689,9 +911,18 @@ function readMemorySnapshot(): number {
  */
 export async function mergeBackups(
   files: { name: string; bytes: Uint8Array }[],
-  options: { baseIndex?: number; onProgress?: (event: ProgressEvent) => void } = {},
+  options: {
+    baseIndex?: number;
+    onProgress?: (event: ProgressEvent) => void;
+    /** Exercise-name aliases: source name -> canonical name. */
+    aliases?: Record<string, string>;
+    /** Skip the console performance report (used by previews). */
+    quiet?: boolean;
+    /** Run the merge but skip exporting the database (used by previews). */
+    preview?: boolean;
+  } = {},
 ): Promise<MergeResult> {
-  const { baseIndex, onProgress = () => {} } = options;
+  const { baseIndex, onProgress = () => {}, aliases = {}, quiet = false, preview = false } = options;
   if (!Array.isArray(files) || files.length < 2) {
     throw new Error('pass at least two backups to merge');
   }
@@ -739,7 +970,7 @@ export async function mergeBackups(
     try {
       const mergeStart = performance.now();
       merged.run('BEGIN');
-      const context = new MergeContext(merged, report);
+      const context = new MergeContext(merged, report, aliases);
 
       // Prepare base
       context.prepareBase(baseSource);
@@ -807,47 +1038,49 @@ export async function mergeBackups(
       }
 
       // Log to console for developers/nerds
-      console.log('🏋️ FitNotes Merger Performance Report');
-      console.log('═'.repeat(50));
-      console.log(`⏱  Total time:      ${perfSummary.totalDuration.toFixed(2)} ms`);
-      console.log(`🔄  Merge time:      ${perfSummary.mergeDuration.toFixed(2)} ms`);
-      console.log(`📊  Operations:      ${perfSummary.totalOperations} total`);
-      console.log(`⚡  Ops/sec:         ${perfSummary.operationsPerSecond.toFixed(1)} ops/s`);
-      console.log(`📁  Files merged:    ${files.length}`);
-      console.log(`🗄️   Tables touched:  ${perfSummary.rowCounts ? Object.keys(perfSummary.rowCounts).length : 'N/A'}`);
-      console.log('');
-      console.log('Per-file breakdown:');
-      for (const source of sources) {
-        const phaseTime = perf.phases.get(`merge_${source.index}`) ?? 0;
-        console.log(`  ${source.name}:`);
-        console.log(`    Sets:        ${source.stats.sets}`);
-        console.log(`    Exercises:   ${source.stats.exercises}`);
-        console.log(`    Merge time:  ${phaseTime.toFixed(2)} ms`);
-      }
-      console.log('');
-      console.log('Phase timings:');
-      for (const [phase, time] of perf.phases) {
-        console.log(`  ${phase.padEnd(15)}: ${time.toFixed(2)} ms`);
-      }
-      if (perfSummary.rowCounts && Object.keys(perfSummary.rowCounts).length > 0) {
+      if (!quiet) {
+        console.log('🏋️ FitNotes Merger Performance Report');
+        console.log('═'.repeat(50));
+        console.log(`⏱  Total time:      ${perfSummary.totalDuration.toFixed(2)} ms`);
+        console.log(`🔄  Merge time:      ${perfSummary.mergeDuration.toFixed(2)} ms`);
+        console.log(`📊  Operations:      ${perfSummary.totalOperations} total`);
+        console.log(`⚡  Ops/sec:         ${perfSummary.operationsPerSecond.toFixed(1)} ops/s`);
+        console.log(`📁  Files merged:    ${files.length}`);
+        console.log(`🗄️   Tables touched:  ${perfSummary.rowCounts ? Object.keys(perfSummary.rowCounts).length : 'N/A'}`);
         console.log('');
-        console.log('Rows processed per table:');
-        for (const [table, count] of Object.entries(perfSummary.rowCounts) as [string, number][]) {
-          console.log(`  ${table.padEnd(30)}: ${count.toString().padStart(6)} rows`);
+        console.log('Per-file breakdown:');
+        for (const source of sources) {
+          const phaseTime = perf.phases.get(`merge_${source.index}`) ?? 0;
+          console.log(`  ${source.name}:`);
+          console.log(`    Sets:        ${source.stats.sets}`);
+          console.log(`    Exercises:   ${source.stats.exercises}`);
+          console.log(`    Merge time:  ${phaseTime.toFixed(2)} ms`);
         }
-      }
-      if (perfSummary.memory) {
         console.log('');
-        console.log('Memory usage:');
-        console.log(`  Before: ${formatBytes(perfSummary.memory.before)}`);
-        console.log(`  After:  ${formatBytes(perfSummary.memory.after)}`);
-        console.log(`  Delta:  ${formatBytes(perfSummary.memory.delta)}`);
+        console.log('Phase timings:');
+        for (const [phase, time] of perf.phases) {
+          console.log(`  ${phase.padEnd(15)}: ${time.toFixed(2)} ms`);
+        }
+        if (perfSummary.rowCounts && Object.keys(perfSummary.rowCounts).length > 0) {
+          console.log('');
+          console.log('Rows processed per table:');
+          for (const [table, count] of Object.entries(perfSummary.rowCounts) as [string, number][]) {
+            console.log(`  ${table.padEnd(30)}: ${count.toString().padStart(6)} rows`);
+          }
+        }
+        if (perfSummary.memory) {
+          console.log('');
+          console.log('Memory usage:');
+          console.log(`  Before: ${formatBytes(perfSummary.memory.before)}`);
+          console.log(`  After:  ${formatBytes(perfSummary.memory.after)}`);
+          console.log(`  Delta:  ${formatBytes(perfSummary.memory.delta)}`);
+        }
+        console.log('═'.repeat(50));
       }
-      console.log('═'.repeat(50));
 
       const resultBaseIndex = base;
       return {
-        bytes: merged.export(),
+        bytes: preview ? new Uint8Array(0) : merged.export(),
         baseIndex: resultBaseIndex,
         report: report.finish({ integrity, totals }),
         _performance: perfSummary,

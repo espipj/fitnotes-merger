@@ -34,6 +34,12 @@ The result is verified with `PRAGMA integrity_check` before it is handed back.
 3. Download `FitNotes_Backup_merged.fitnotes`, copy it to the phone and open it — FitNotes
    offers *Copy to FitNotes*.
 
+Before anything is written, the page shows a **merge preview**: per-table added / duplicate /
+skipped counts and a list of exercise names that look like the same movement ("Bench" vs
+"Bench Press", or names differing only by case/spacing). Tick a pair to merge it into the
+base file's spelling and the preview updates; unticked names stay separate. Nothing is
+written until you press **Merge backups**.
+
 > ⚠️ Importing a backup **overwrites** the data on the phone. Take a fresh backup first, so
 > nothing is lost if you change your mind.
 
@@ -81,8 +87,12 @@ const { bytes, report } = await mergeBackups(files);
 // report: { integrity, totals, tables: [{table, added, duplicates, skipped}], warnings }
 ```
 
-`mergeBackups(files, { baseIndex })` accepts any number of files (2+). `inspectBackup(bytes)`
-returns `{ ok, sets, exercises, firstDate, lastDate, userVersion }` for previews.
+`mergeBackups(files, { baseIndex, aliases })` accepts any number of files (2+). `aliases` maps
+exercise names from non-base files to a canonical name, e.g. `{ Bench: 'Bench Press' }`.
+`inspectBackup(bytes)` returns `{ ok, sets, exercises, firstDate, lastDate, userVersion }` for
+quick previews. `analyzeMerge(files, { baseIndex })` returns exercise usage plus near-duplicate
+suggestions, and `previewMerge(files, { baseIndex, aliases })` runs the merge in memory and
+returns only the report — useful for showing what would change before writing a file.
 
 `readBackup(bytes)` in `src/core/read.js` returns a denormalised snapshot for display:
 `{ summary, workouts, exercises, bodyWeights, measurements, routines, goals }`. It opens the
