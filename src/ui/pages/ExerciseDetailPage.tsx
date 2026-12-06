@@ -14,6 +14,7 @@ import {
   formatNumber,
   formatVolume,
   formatWeight,
+  plural,
 } from '../lib/format.js';
 import { CHART, TOOLTIP_STYLE } from '../lib/theme.js';
 import { useReader } from '../reader/ReaderContext.js';
@@ -97,7 +98,7 @@ export function ExerciseDetailPage() {
         </div>
         <div className="detail-badges">
           {stats.exercise.favourite ? <span className="badge badge-pr">Favourite</span> : null}
-          <span className="chip">{stats.workouts} workouts</span>
+          <span className="chip">{plural(stats.workouts, 'workout')}</span>
         </div>
       </header>
 
@@ -137,7 +138,7 @@ export function ExerciseDetailPage() {
         )}
       </Panel>
 
-      <Panel title="Set history" action={<span className="chip">{sets.length} sets</span>}>
+      <Panel title="Set history" action={<span className="chip">{plural(sets.length, 'set')}</span>}>
         <DataTable
           data={sets}
           columns={columns}

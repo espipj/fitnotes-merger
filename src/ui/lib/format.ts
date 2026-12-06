@@ -69,6 +69,17 @@ export function formatShortDate(iso: string): string {
   return formatDate(iso, 'd MMM');
 }
 
+/** `20 Apr – 18 Sep 2026`, or both years when the range crosses one. */
+export function formatDateRange(first: string, last: string): string {
+  const start = parseDate(first);
+  const end = parseDate(last);
+  if (!start || !end) return `${first} – ${last}`;
+  if (start.getFullYear() === end.getFullYear()) {
+    return `${format(start, 'd MMM')} – ${format(end, 'd MMM yyyy')}`;
+  }
+  return `${format(start, 'd MMM yyyy')} – ${format(end, 'd MMM yyyy')}`;
+}
+
 export function formatRelative(iso: string): string {
   const date = parseDate(iso);
   if (!date) return iso;
