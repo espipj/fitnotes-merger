@@ -37,6 +37,15 @@ The result is verified with `PRAGMA integrity_check` before it is handed back.
 > ⚠️ Importing a backup **overwrites** the data on the phone. Take a fresh backup first, so
 > nothing is lost if you change your mind.
 
+### Reading a backup
+
+The **Read backup** tab opens one `.fitnotes` file directly in the browser and turns it into
+a browsable dashboard: overview stats, weekly volume, a full workout history, per-exercise
+charts and personal bests, body weight/measurements, routines and goals. Weights can be shown
+in kg or lb; distances follow the same toggle. The file is opened read-only with SQLite in
+WebAssembly — it is never uploaded and is discarded when you close the tab. The reader is a
+single-page app with hash routes, so deep links such as `#/read/workouts` survive a refresh.
+
 ## CLI
 
 ```bash
@@ -68,16 +77,25 @@ const { bytes, report } = await mergeBackups(files);
 `mergeBackups(files, { baseIndex })` accepts any number of files (2+). `inspectBackup(bytes)`
 returns `{ ok, sets, exercises, firstDate, lastDate, userVersion }` for previews.
 
+`readBackup(bytes)` in `src/core/read.js` returns a denormalised snapshot for display:
+`{ summary, workouts, exercises, bodyWeights, measurements, routines, goals }`. It opens the
+database read-only, builds plain objects and closes it again, so nothing has to stay mounted.
+
 ## Development
 
 ```bash
 npm install
+npm run build     # bundle src/ui/main.tsx -> app.js (esbuild, minified)
 npm test          # unit tests; see below for the real-backup integration test
 
 # run the website locally (ES modules and the wasm need http, not file://)
 python3 -m http.server 4173
 # then open http://localhost:4173/
 ```
+
+The UI is React 19 + React Router (hash routing, so it works on GitHub Pages) with TanStack
+Table and Recharts. `app.js` is a committed build artefact — rebuild it before committing UI
+changes, and CI will fail if it is stale.
 
 Integration test against real backups (paths never committed):
 
@@ -88,13 +106,19 @@ FITNOTES_MERGE_FILES="$HOME/a.fitnotes:$HOME/b.fitnotes" npm test
 ### Layout
 
 ```
-index.html app.js style.css    website (GitHub Pages root)
+index.html app.js style.css    website (GitHub Pages root, app.js is built)
 vendor/                        sql.js + SQLite wasm, vendored (no CDN)
 src/core/sqlite.js             loads sql.js in browser and Node
 src/core/db.js                 small helpers over a SQLite handle
 src/core/adapters.js           declarative per-table merge rules
 src/core/merge.js              engine + report
+src/core/read.js               read-only snapshot used by the reader UI
 src/cli.js                     CLI using the same core
+src/ui/main.tsx                React entry point (HashRouter + routes)
+src/ui/App.tsx                 app shell, navigation and route table
+src/ui/pages/                  merge page, overview, workouts, exercises, body, routines
+src/ui/reader/                 file picker, reader layout and React context
+src/ui/components/             shared table, panel and dropzone components
 tests/                         node:test unit tests + fixtures
 ```
 
