@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import type { Database as SqlJsDatabase } from 'sql.js';
 
 import { buildBackup, category, exercise, workoutSet, emptyDatabase } from './helpers.js';
-import { inspectBackup, mergeBackups, type MergeReport } from '../src/core/merge.js';
+import {
+  analyzeMerge,
+  inspectBackup,
+  mergeBackups,
+  previewMerge,
+  type MergeReport,
+} from '../src/core/merge.js';
 import { openDatabase } from '../src/core/sqlite.js';
 import { count, insert, integrityCheck, run, select } from '../src/core/db.js';
 
@@ -201,4 +207,109 @@ test('inspectBackup reports stats and rejects non-backups', async () => {
   const garbage = await inspectBackup(new Uint8Array([1, 2, 3, 4]));
   assert.equal(garbage.ok, false);
   assert.ok(garbage.error);
+});
+
+test('an accepted alias merges exercise names and remaps their sets', async () => {
+  const a = await buildBackup({
+    ...openChest,
+    training_log: [workoutSet(1, '2026-08-01', 1)],
+  });
+  const b = await buildBackup({
+    Category: [category('Chest', 1)],
+    exercise: [exercise('Bench', 1, 1)],
+    training_log: [workoutSet(1, '2026-08-02', 1, { metric_weight: 80, reps: 8 })],
+  });
+
+  const { bytes, report } = await mergeBackups(
+    [{ name: 'a', bytes: a }, { name: 'b', bytes: b }],
+    { baseIndex: 0, aliases: { Bench: 'Bench Press' } },
+  );
+
+  assert.equal(report.totals.exercises, 1);
+  assert.equal(report.totals.sets, 2);
+  assert.equal(report.tables.find((table) => table.table === 'exercise'), undefined);
+
+  await withDb(bytes, (db) => {
+    assert.deepEqual(select(db, 'SELECT name FROM exercise').map((row) => row.name), ['Bench Press']);
+    const names = select(
+      db,
+      `SELECT e.name AS name FROM training_log t JOIN exercise e ON e._id = t.exercise_id ORDER BY t.date`,
+    ).map((row) => row.name);
+    assert.deepEqual(names, ['Bench Press', 'Bench Press']);
+  });
+});
+
+test('an alias can introduce the canonical name when the base lacks it', async () => {
+  const a = await buildBackup({
+    Category: [category('Chest', 1)],
+    exercise: [exercise('Squat', 1, 1)],
+    training_log: [workoutSet(1, '2026-08-03', 1)],
+  });
+  const b = await buildBackup({
+    Category: [category('Chest', 1)],
+    exercise: [exercise('Bench', 1, 1)],
+    training_log: [workoutSet(1, '2026-08-04', 1)],
+  });
+
+  const { bytes } = await mergeBackups(
+    [{ name: 'a', bytes: a }, { name: 'b', bytes: b }],
+    { baseIndex: 0, aliases: { Bench: 'Bench Press' } },
+  );
+
+  await withDb(bytes, (db) => {
+    const names = select(db, 'SELECT name FROM exercise ORDER BY name').map((row) => row.name);
+    assert.deepEqual(names, ['Bench Press', 'Squat']);
+  });
+});
+
+test('analyzeMerge suggests case and near-duplicate exercise names', async () => {
+  const a = await buildBackup({
+    ...openChest,
+    training_log: [workoutSet(1, '2026-08-05', 1)],
+  });
+  const b = await buildBackup({
+    Category: [category('Chest', 1)],
+    exercise: [
+      exercise('Bench', 1, 1),
+      exercise('bench press', 1, 2),
+    ],
+    training_log: [
+      workoutSet(1, '2026-08-06', 1),
+      workoutSet(2, '2026-08-06', 2),
+      workoutSet(2, '2026-08-07', 3),
+    ],
+  });
+
+  const analysis = await analyzeMerge(
+    [{ name: 'a', bytes: a }, { name: 'b', bytes: b }],
+    { baseIndex: 0 },
+  );
+
+  assert.equal(analysis.base, 0);
+  const near = analysis.suggestions.find((suggestion) => suggestion.from === 'Bench');
+  assert.equal(near?.to, 'Bench Press');
+  assert.equal(near?.reason, 'similar');
+  assert.equal(near?.sets, 1);
+
+  const casing = analysis.suggestions.find((suggestion) => suggestion.from === 'bench press');
+  assert.equal(casing?.to, 'Bench Press');
+  assert.equal(casing?.reason, 'case');
+  assert.equal(casing?.sets, 2);
+});
+
+test('previewMerge returns a report without exporting a database', async () => {
+  const a = await buildBackup({ ...openChest, training_log: [workoutSet(1, '2026-08-08', 1)] });
+  const b = await buildBackup({
+    ...openChest,
+    training_log: [workoutSet(1, '2026-08-09', 1)],
+  });
+
+  const preview = await previewMerge(
+    [{ name: 'a', bytes: a }, { name: 'b', bytes: b }],
+    { baseIndex: 0 },
+  );
+
+  assert.equal(preview.report.integrity, 'ok');
+  assert.equal(preview.report.totals.sets, 2);
+  assert.equal(preview.report.totals.exercises, 1);
 });
