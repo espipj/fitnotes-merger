@@ -10,6 +10,8 @@ export interface ReaderValue {
   setUnits: (units: Units) => void;
   changeFile: () => void;
   clear: () => void;
+  /** True when the page was opened from a share link rather than a local file. */
+  shared?: boolean;
 }
 
 export const ReaderContext = createContext<ReaderValue | null>(null);

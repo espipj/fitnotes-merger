@@ -10,6 +10,7 @@ import { ExercisesPage } from './pages/ExercisesPage.js';
 import { ExerciseDetailPage } from './pages/ExerciseDetailPage.js';
 import { BodyPage } from './pages/BodyPage.js';
 import { RoutinesPage } from './pages/RoutinesPage.js';
+import { SharedWorkoutPage } from './pages/SharedWorkoutPage.js';
 import { ReaderLayout } from './reader/ReaderLayout.js';
 
 function ScrollToTop() {
@@ -22,7 +23,7 @@ function ScrollToTop() {
 
 function AppShell() {
   const { pathname } = useLocation();
-  const wide = pathname.startsWith('/read');
+  const wide = pathname.startsWith('/read') || pathname.startsWith('/share');
 
   return (
     <div className="app">
@@ -39,8 +40,14 @@ function AppShell() {
           <NavLink to="/read" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
             <Search size={15} /> Read backup
           </NavLink>
-          <a className="nav-link" href="https://github.com/espipj/fitnotes-merger" target="_blank" rel="noreferrer">
-            <ExternalLink size={15} /> GitHub
+          <a
+            className="nav-link nav-link-external"
+            href="https://github.com/espipj/fitnotes-merger"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="GitHub"
+          >
+            <ExternalLink size={15} /> <span className="nav-link-text">GitHub</span>
           </a>
         </nav>
       </header>
@@ -79,6 +86,7 @@ export function App() {
           <Route path="body" element={<BodyPage />} />
           <Route path="routines" element={<RoutinesPage />} />
         </Route>
+        <Route path="share/workout/:date" element={<SharedWorkoutPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

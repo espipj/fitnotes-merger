@@ -854,7 +854,7 @@ code {
 .detail-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .detail-head h1 { margin: 2px 0 0; font-size: clamp(24px, 3.4vw, 33px); letter-spacing: -0.02em; line-height: 1.15; }
 .detail-note { margin: 7px 0 0; color: var(--muted); font-size: 13.5px; max-width: 65ch; }
-.detail-badges { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.detail-badges { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-left: auto; }
 
 .exercise-block {
   position: relative;
@@ -872,6 +872,42 @@ code {
 
 .set-table th, .set-table td { padding: 7px 9px; }
 .row-pr { background: rgba(251, 191, 36, .045); }
+
+/* --------------------------------------------------------------------- share */
+
+.share-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgba(163, 230, 53, 0.28);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(163, 230, 53, 0.05), transparent 70%), var(--panel);
+}
+
+.share-panel-head { display: flex; align-items: flex-start; gap: 10px; }
+.share-panel-head > svg { color: var(--accent); flex: 0 0 auto; margin-top: 2px; }
+.share-panel-head .icon-button { margin-left: auto; width: 28px; height: 28px; }
+.share-title { margin: 0; font-size: 13.5px; font-weight: 600; }
+.share-note { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; max-width: 70ch; }
+.share-row { display: flex; align-items: stretch; gap: 8px; }
+.share-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.share-row input:focus { outline: none; border-color: #3f5a7a; color: var(--text); }
+.share-meta { margin: 0; color: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.share-warning { color: var(--amber); }
+.share-error { margin: 0; color: var(--danger); font-size: 13px; }
+.detail-badges .ghost { padding: 5px 9px; font-size: 12.5px; }
 
 /* --------------------------------------------------------------- measurements */
 
@@ -927,16 +963,51 @@ code {
 }
 
 @media (max-width: 640px) {
-  .app-nav { padding: 10px 14px; }
+  .app-nav { padding: 9px 12px; gap: 8px; flex-wrap: nowrap; }
+  .brand { gap: 6px; }
   .brand span:not(.brand-mark) { font-size: 14px; }
-  .nav-link { padding: 6px 8px; font-size: 12.5px; }
+  .brand strong { display: none; }
+  .nav-links { gap: 2px; flex-wrap: nowrap; }
+  .nav-link { padding: 6px 7px; font-size: 12.5px; gap: 5px; }
+  .nav-link-external { padding: 6px; }
+  .nav-link-external .nav-link-text { display: none; }
+
   .shell { padding: 28px 14px 36px; }
   .shell-wide { padding-top: 22px; }
-  .stat-grid, .stat-grid-4 { grid-template-columns: minmax(0, 1fr); }
+
+  .stat-grid, .stat-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat { padding: 12px 13px; gap: 10px; }
+  .stat-icon { width: 30px; height: 30px; }
+  .stat-label { font-size: 10.5px; }
   .stat-value { font-size: 18px; }
+  .stat-hint { font-size: 11px; }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+    border-bottom: 0;
+    overflow: visible;
+  }
+  .tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 2px;
+    font-size: 10.5px;
+    line-height: 1.15;
+    text-align: center;
+    border-bottom: 0;
+    margin-bottom: 0;
+    border-radius: 10px;
+  }
+  .tab.active { background: rgba(163, 230, 53, 0.1); }
+
   .reader-head { padding: 13px 14px; }
   .reader-actions { width: 100%; }
   .reader-actions .ghost { flex: 1; justify-content: center; }
+  .share-row { flex-direction: column; }
+  .share-row .ghost { justify-content: center; }
   .workout-row { grid-template-columns: 78px minmax(0, 1fr); }
   .workout-stats { grid-column: 2; }
   .routine-exercises li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
@@ -945,5 +1016,11 @@ code {
   .exercise-block { padding: 14px 14px 4px; }
   .panel { padding: 16px; }
   .panel-head { flex-wrap: wrap; }
+}
+
+@media (max-width: 380px) {
+  .stat-grid, .stat-grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .nav-link { font-size: 12px; padding: 6px 5px; }
+  .tab { font-size: 10px; }
 }
 

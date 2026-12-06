@@ -14,7 +14,7 @@ import {
 
 import { readBackup, type BackupData } from '../../core/read.js';
 import { FileDrop } from '../components/FileDrop.js';
-import { formatDate, formatFileSize, plural, type Units } from '../lib/format.js';
+import { formatDateRange, formatFileSize, plural, type Units } from '../lib/format.js';
 import { ReaderContext, type ReaderValue } from './ReaderContext.js';
 
 const TABS = [
@@ -148,7 +148,7 @@ export function ReaderLayout() {
             <p className="reader-meta">
               {formatFileSize(data.summary.fileSize)} · {plural(data.summary.workouts, 'workout')} · {plural(data.summary.sets, 'set')}
               {data.summary.firstDate && data.summary.lastDate
-                ? ` · ${formatDate(data.summary.firstDate)} → ${formatDate(data.summary.lastDate)}`
+                ? ` · ${formatDateRange(data.summary.firstDate, data.summary.lastDate)}`
                 : ''}
             </p>
           </div>

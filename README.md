@@ -46,6 +46,13 @@ in kg or lb; distances follow the same toggle. The file is opened read-only with
 WebAssembly — it is never uploaded and is discarded when you close the tab. The reader is a
 single-page app with hash routes, so deep links such as `#/read/workouts` survive a refresh.
 
+**Sharing a workout.** Open any workout and choose **Share**. That workout is compressed and
+encoded into the link's `#` fragment — for example
+`#/share/workout/2026-01-10?d=…` — so the link opens the date, tables and totals on any
+device without a server or the original backup. Only that session is included, nothing is
+uploaded, and anyone with the link can read it. The panel reports the link length and warns
+when a messaging app might truncate it.
+
 ## CLI
 
 ```bash
@@ -117,6 +124,8 @@ src/cli.js                     CLI using the same core
 src/ui/main.tsx                React entry point (HashRouter + routes)
 src/ui/App.tsx                 app shell, navigation and route table
 src/ui/pages/                  merge page, overview, workouts, exercises, body, routines
+src/ui/pages/SharedWorkoutPage.tsx  read-only view for a link-encoded workout
+src/ui/lib/share.ts            workout URL compression, validation and clipboard helper
 src/ui/reader/                 file picker, reader layout and React context
 src/ui/components/             shared table, panel and dropzone components
 tests/                         node:test unit tests + fixtures
