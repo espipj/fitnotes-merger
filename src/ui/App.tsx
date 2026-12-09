@@ -12,6 +12,7 @@ import { BodyPage } from './pages/BodyPage.js';
 import { RoutinesPage } from './pages/RoutinesPage.js';
 import { SharedWorkoutPage } from './pages/SharedWorkoutPage.js';
 import { ReaderLayout } from './reader/ReaderLayout.js';
+import { PrivacyNotice } from './components/PrivacyNotice.js';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -55,7 +56,10 @@ function AppShell() {
       <main className={`shell${wide ? ' shell-wide' : ''}`}>
         <Outlet />
         <footer className="footer">
-          <span>MIT licensed · nothing is uploaded · <a href="https://github.com/espipj/fitnotes-merger">source on GitHub</a></span>
+          <span>
+            MIT licensed · nothing is uploaded · <PrivacyNotice /> ·{' '}
+            <a href="https://github.com/espipj/fitnotes-merger">source on GitHub</a>
+          </span>
           <span className="footer-note">Not affiliated with FitNotes. Always keep your original backups until you have restored the merged one.</span>
         </footer>
       </main>
