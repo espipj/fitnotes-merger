@@ -43,6 +43,15 @@ written until you press **Merge backups**.
 > ⚠️ Importing a backup **overwrites** the data on the phone. Take a fresh backup first, so
 > nothing is lost if you change your mind.
 
+### Privacy
+
+The footer's **Privacy** link opens a short notice in a dialog. In summary: backups are opened
+and merged in the browser, nothing is uploaded, and there are no accounts, cookies, analytics or
+trackers. Everything is discarded when the tab is closed or reloaded; the only file written is
+the merged backup you download. Share links carry one workout in the URL fragment (browsers do
+not send that fragment to the server), so treat a share link like the workout itself — anyone
+with it can read that session.
+
 ### Reading a backup
 
 The **Read backup** tab opens one `.fitnotes` file directly in the browser and turns it into
