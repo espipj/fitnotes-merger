@@ -31,19 +31,10 @@ export function FileDrop({
   return (
     <section
       className={`dropzone${compact ? ' dropzone-compact' : ''}${dragging ? ' drag' : ''}${disabled ? ' is-disabled' : ''}`}
-      tabIndex={disabled ? -1 : 0}
-      role="button"
-      aria-label={typeof title === 'string' ? title : 'Add a backup'}
       aria-disabled={disabled}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button')) return;
         open();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          open();
-        }
       }}
       onDragEnter={(event) => {
         event.preventDefault();
