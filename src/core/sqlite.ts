@@ -24,6 +24,19 @@ type InitSqlJs = (config?: SqlJsConfig) => Promise<SqlJsStatic>;
 
 const isBrowser = (): boolean => typeof document !== 'undefined';
 
+/** Builds the error surfaced when the vendored SQLite script fails to load. */
+export function sqlWasmLoadError(loadError: unknown): Error {
+  const detail =
+    typeof loadError === 'object' && loadError !== null && 'message' in loadError
+      ? String((loadError as { message?: unknown }).message)
+      : String(loadError);
+  return new Error(
+    `failed to load vendor/sql-wasm.js: ${detail}. ` +
+      'If the file is missing, serving it from the same directory as index.html usually fixes this.',
+    { cause: loadError },
+  );
+}
+
 let runtimePromise: Promise<InitSqlJs> | null = null;
 
 function injectScript(src: string): Promise<void> {
@@ -44,10 +57,7 @@ async function loadRuntime(): Promise<InitSqlJs> {
       try {
         await injectScript(vendorUrl('sql-wasm.js'));
       } catch (loadError) {
-        throw new Error(
-          `failed to load vendor/sql-wasm.js: ${loadError?.message ?? String(loadError)}. ` +
-            'If the file is missing, serving it from the same directory as index.html usually fixes this.',
-        );
+        throw sqlWasmLoadError(loadError);
       }
       if (!globalThis.initSqlJs) {
         throw new Error(
