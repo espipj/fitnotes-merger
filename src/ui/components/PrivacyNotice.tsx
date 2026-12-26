@@ -22,11 +22,20 @@ export function PrivacyNotice() {
       </button>
       <dialog
         ref={dialogRef}
+        closedby="any"
         className="privacy-dialog"
         aria-labelledby="privacy-title"
         onClick={(event) => {
-          // A click on the backdrop targets the dialog element itself.
-          if (event.target === event.currentTarget) event.currentTarget.close();
+          // Fallback for browsers without closedby light-dismiss support.
+          if ('closedBy' in HTMLDialogElement.prototype) return;
+          if (event.target !== event.currentTarget) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          const inside =
+            rect.top <= event.clientY &&
+            event.clientY <= rect.bottom &&
+            rect.left <= event.clientX &&
+            event.clientX <= rect.right;
+          if (!inside) event.currentTarget.close();
         }}
       >
         <div className="privacy-head">
