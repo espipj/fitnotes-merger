@@ -12,7 +12,92 @@ import { BodyPage } from './pages/BodyPage.js';
 import { RoutinesPage } from './pages/RoutinesPage.js';
 import { SharedWorkoutPage } from './pages/SharedWorkoutPage.js';
 import { ReaderLayout } from './reader/ReaderLayout.js';
-import { PrivacyNotice } from './components/PrivacyNotice.js';
+import { PrivacyPage, TermsPage } from './pages/LegalPages.js';
+
+const DEFAULT_TITLE = 'FitNotes Merger — merge and explore your .fitnotes backups';
+const DEFAULT_DESCRIPTION =
+  'Merge any number of FitNotes .fitnotes backups, or explore one in a local reader. SQLite compiled to WebAssembly, no uploads, no accounts.';
+
+function metaForPath(pathname: string): { title: string; description: string } {
+  if (pathname === '/') {
+    return { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION };
+  }
+  if (pathname === '/privacy') {
+    return {
+      title: 'Privacy notice — FitNotes Merger',
+      description:
+        'How FitNotes Merger handles your backups: local processing only, no accounts, cookies, analytics or uploads.',
+    };
+  }
+  if (pathname === '/terms') {
+    return {
+      title: 'Terms of use — FitNotes Merger',
+      description:
+        'Terms for using FitNotes Merger: local-only backup tool, no warranty, keep your original backups.',
+    };
+  }
+  if (pathname === '/read') {
+    return {
+      title: 'Overview — FitNotes Merger',
+      description:
+        'Overview of a FitNotes backup: training totals, weekly volume, recent workouts, strength estimates and goals, read entirely in your browser.',
+    };
+  }
+  if (pathname === '/read/workouts') {
+    return {
+      title: 'Workouts — FitNotes Merger',
+      description:
+        'Browse every workout in a FitNotes backup with dates, duration and sets, read locally in your browser.',
+    };
+  }
+  if (pathname.startsWith('/read/workouts/')) {
+    const date = decodeURIComponent(pathname.slice('/read/workouts/'.length));
+    return {
+      title: `${date} workout — FitNotes Merger`,
+      description:
+        'View the exercises, sets and volume for one workout from a FitNotes backup, locally in your browser.',
+    };
+  }
+  if (pathname === '/read/exercises') {
+    return {
+      title: 'Exercise library — FitNotes Merger',
+      description:
+        'Browse the exercises defined and used in a FitNotes backup, with set counts and personal bests, all locally in your browser.',
+    };
+  }
+  if (pathname.startsWith('/read/exercises/')) {
+    return {
+      title: 'Exercise history — FitNotes Merger',
+      description:
+        'See the set history and estimated 1RM progression for one exercise from a FitNotes backup, locally in your browser.',
+    };
+  }
+  if (pathname === '/read/body') {
+    return {
+      title: 'Body measurements — FitNotes Merger',
+      description:
+        'Review body weight, body fat and measurements from a FitNotes backup, locally in your browser.',
+    };
+  }
+  if (pathname === '/read/routines') {
+    return {
+      title: 'Routines — FitNotes Merger',
+      description:
+        'Read the training routines saved in a FitNotes backup, locally in your browser.',
+    };
+  }
+  if (pathname.startsWith('/share/workout/')) {
+    return {
+      title: 'Shared workout — FitNotes Merger',
+      description:
+        'View a single FitNotes workout shared with you through a self-contained link. Nothing is uploaded.',
+    };
+  }
+  return {
+    title: 'Page not found — FitNotes Merger',
+    description: 'That page does not exist on FitNotes Merger.',
+  };
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -25,6 +110,13 @@ function ScrollToTop() {
 function AppShell() {
   const { pathname } = useLocation();
   const wide = pathname.startsWith('/read') || pathname.startsWith('/share');
+  const meta = metaForPath(pathname);
+
+  useEffect(() => {
+    document.title = meta.title;
+    const tag = document.querySelector('meta[name="description"]');
+    if (tag) tag.setAttribute('content', meta.description);
+  }, [meta.title, meta.description]);
 
   return (
     <div className="app">
@@ -57,7 +149,8 @@ function AppShell() {
         <Outlet />
         <footer className="footer">
           <span>
-            MIT licensed · nothing is uploaded · <PrivacyNotice /> ·{' '}
+            MIT licensed · nothing is uploaded · <Link className="footer-link" to="/privacy">Privacy</Link> ·{' '}
+            <Link className="footer-link" to="/terms">Terms</Link> ·{' '}
             <a href="https://github.com/espipj/fitnotes-merger">source on GitHub</a>
           </span>
           <span className="footer-note">Not affiliated with FitNotes. Always keep your original backups until you have restored the merged one.</span>
@@ -91,6 +184,8 @@ export function App() {
           <Route path="routines" element={<RoutinesPage />} />
         </Route>
         <Route path="share/workout/:date" element={<SharedWorkoutPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="terms" element={<TermsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

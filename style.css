@@ -1244,3 +1244,19 @@ code {
     transform: none;
   }
 }
+
+/* --------------------------------------------------------------- legal pages */
+
+.legal-page { padding: 26px; }
+.legal-page h1 { margin: 6px 0 12px; font-size: clamp(26px, 4vw, 34px); line-height: 1.15; letter-spacing: -0.02em; }
+.legal-page .lede { margin-bottom: 16px; }
+.legal-page ul { margin: 0 0 16px; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.legal-page li { margin-bottom: 8px; }
+.legal-page li:last-child { margin-bottom: 0; }
+.legal-page p:last-child { margin: 16px 0 0; color: var(--muted); font-size: 13.5px; }
+.legal-page a { color: var(--accent); }
+.legal-page code { color: var(--text); }
+
+@media (max-width: 560px) {
+  .legal-page { padding: 20px; }
+}
